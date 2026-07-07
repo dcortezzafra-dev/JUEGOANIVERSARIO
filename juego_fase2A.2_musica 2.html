@@ -1,0 +1,1788 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="mobile-web-app-capable" content="yes">
+<title>¿Las cosas pasan por algo?</title>
+<style>
+  :root {
+    --bg: #120d16;
+    --panel: #2b1f2a;
+    --warm: #e8a0b0;
+    --accent: #f2c14e;
+    --text: #f5e9dc;
+    --dim: #a8899a;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
+  html, body {
+    margin: 0; height: 100%; width: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Georgia', 'Segoe UI', serif;
+    overflow: hidden;
+    overscroll-behavior: none;
+    touch-action: none;
+  }
+  #app {
+    position: fixed; inset: 0;
+    display: flex; flex-direction: column;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  #stage {
+    position: relative;
+    flex: 1;
+    display: flex; align-items: center; justify-content: center;
+    min-height: 0;
+  }
+  #canvasWrap {
+    position: relative;
+    height: 100%;
+    aspect-ratio: 216 / 384;
+    max-width: 100%;
+  }
+  canvas {
+    image-rendering: pixelated;
+    width: 100%; height: 100%;
+    display: block;
+    background: #000;
+  }
+  #hud {
+    position: absolute; top: 6px; left: 8px; right: 8px;
+    display: flex; justify-content: space-between;
+    font-size: 10px; color: var(--dim);
+    pointer-events: none;
+    text-shadow: 0 1px 2px #000;
+  }
+  #dialogueBox {
+    position: absolute; left: 6px; right: 6px; bottom: 6px;
+    background: rgba(20,14,20,0.94);
+    border: 1px solid var(--warm);
+    border-radius: 5px;
+    padding: 8px 10px;
+    display: none;
+  }
+  #dialogueBox.visible { display: block; }
+  #dialogueName { color: var(--accent); font-size: 11px; margin-bottom: 3px; font-weight: bold; }
+  #dialogueText { color: var(--text); font-size: 11px; line-height: 1.4; }
+  #dialogueHint { color: var(--dim); font-size: 9px; text-align: right; margin-top: 4px; }
+  #toast {
+    position: absolute; top: 26px; left: 50%; transform: translateX(-50%);
+    background: rgba(20,14,20,0.94);
+    border: 1px solid var(--accent);
+    padding: 6px 14px; border-radius: 3px;
+    font-size: 10px; color: var(--accent);
+    opacity: 0; transition: opacity 0.4s ease;
+    pointer-events: none; white-space: nowrap;
+  }
+  #toast.show { opacity: 1; }
+  #fade {
+    position: absolute; inset: 0; background: #000;
+    opacity: 0; pointer-events: none; transition: opacity 0.45s ease;
+  }
+  #fade.on { opacity: 1; }
+  #overlay {
+    position: absolute; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    flex-direction: column; gap: 14px;
+    background: rgba(10,7,12,0.94);
+    text-align: center;
+    padding: 24px;
+  }
+  #overlay.hidden { display: none; }
+  #overlay h1 { font-size: 15px; color: var(--warm); margin: 0; }
+  #overlay p { font-size: 12px; color: var(--text); margin: 0; max-width: 260px; line-height: 1.6; }
+  #overlayButtons { display: flex; flex-direction: column; gap: 10px; width: 180px; }
+  button {
+    font-family: inherit;
+    background: var(--panel);
+    color: var(--text);
+    border: 1px solid var(--warm);
+    padding: 10px 18px;
+    border-radius: 4px;
+    font-size: 13px;
+  }
+  button:disabled { opacity: 0.35; }
+
+  /* --- Controles táctiles --- */
+  #touchLayer {
+    position: absolute; inset: 0;
+    pointer-events: none;
+  }
+  #joystickZone {
+    position: absolute; left: 18px; bottom: 18px;
+    width: 92px; height: 92px;
+    border-radius: 50%;
+    background: rgba(245,233,220,0.08);
+    border: 1px solid rgba(245,233,220,0.25);
+    pointer-events: auto;
+    touch-action: none;
+  }
+  #joystickKnob {
+    position: absolute; left: 50%; top: 50%;
+    width: 40px; height: 40px;
+    margin-left: -20px; margin-top: -20px;
+    border-radius: 50%;
+    background: rgba(232,160,176,0.55);
+    border: 1px solid var(--warm);
+  }
+  #interactBtn {
+    position: absolute; right: 18px; bottom: 24px;
+    width: 66px; height: 66px;
+    border-radius: 50%;
+    background: rgba(242,193,78,0.20);
+    border: 1px solid var(--accent);
+    color: var(--accent);
+    font-size: 11px;
+    display: flex; align-items: center; justify-content: center;
+    pointer-events: auto;
+    touch-action: none;
+  }
+  #interactBtn.pressed { background: rgba(242,193,78,0.5); }
+  #note {
+    text-align: center; font-size: 10px; color: var(--dim); padding: 4px 10px;
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="stage">
+    <div id="canvasWrap">
+      <canvas id="game" width="216" height="384"></canvas>
+      <div id="hud">
+        <span id="hudChapter">—</span>
+        <span id="hudItems">Recuerdos: 0</span>
+      </div>
+      <div id="fade"></div>
+      <div id="toast"></div>
+      <div id="dialogueBox">
+        <div id="dialogueName"></div>
+        <div id="dialogueText"></div>
+        <div id="dialogueHint">toca para continuar</div>
+      </div>
+      <div id="touchLayer">
+        <div id="joystickZone"><div id="joystickKnob"></div></div>
+        <div id="interactBtn">Hablar</div>
+      </div>
+      <div id="overlay">
+        <h1>¿Las cosas pasan por algo?</h1>
+        <p id="overlayText">Cargando...</p>
+        <div id="overlayButtons"></div>
+      </div>
+    </div>
+  </div>
+  <div id="note">Diseñado para iPhone / iPad — agrégalo a tu pantalla de inicio para jugar a pantalla completa.</div>
+</div>
+
+<script>
+(async function () {
+  "use strict";
+
+  // ---------------------------------------------------------------
+  // SaveManager — localStorage estándar, con fallback en memoria
+  // ---------------------------------------------------------------
+  const SaveManager = {
+    KEY: "fatima_game_save",
+    memoryFallback: null,
+
+    async save(state) {
+      const payload = JSON.stringify(state);
+      try { localStorage.setItem(this.KEY, payload); }
+      catch (e) { this.memoryFallback = payload; }
+    },
+    async load() {
+      try {
+        const raw = localStorage.getItem(this.KEY);
+        if (raw) return JSON.parse(raw);
+        return null;
+      } catch (e) {
+        return this.memoryFallback ? JSON.parse(this.memoryFallback) : null;
+      }
+    },
+    async hasSave() { return !!(await this.load()); }
+  };
+
+  // ---------------------------------------------------------------
+  // GameManager
+  // ---------------------------------------------------------------
+  const GameManager = {
+    currentChapter: "hub",
+    unlockedChapters: ["chapter1"],
+    completedChapters: [],
+    storyFlags: {},
+    inventory: [],
+
+    reset() {
+      this.currentChapter = "hub";
+      this.unlockedChapters = ["chapter1"];
+      this.completedChapters = [];
+      this.storyFlags = {};
+      this.inventory = [];
+    },
+    completeChapter(id) {
+      if (!this.completedChapters.includes(id)) this.completedChapters.push(id);
+    },
+    addItem(id) {
+      if (!this.inventory.includes(id)) { this.inventory.push(id); return true; }
+      return false;
+    },
+    async persist() {
+      await SaveManager.save({
+        currentChapter: this.currentChapter,
+        unlockedChapters: this.unlockedChapters,
+        completedChapters: this.completedChapters,
+        storyFlags: this.storyFlags,
+        inventory: this.inventory
+      });
+    },
+    async restore() {
+      const data = await SaveManager.load();
+      if (!data) return false;
+      this.currentChapter = data.currentChapter || "hub";
+      this.unlockedChapters = data.unlockedChapters || ["chapter1"];
+      this.completedChapters = data.completedChapters || [];
+      this.storyFlags = data.storyFlags || {};
+      this.inventory = data.inventory || [];
+      return true;
+    }
+  };
+
+  // ---------------------------------------------------------------
+  // Diálogos
+  // ---------------------------------------------------------------
+  const DIALOGUES = {
+    hub_david_default: [
+      { speaker: "David", text: "Siempre volvemos aquí, ¿no crees?" },
+      { speaker: "Fátima", text: "Es nuestro lugar seguro." }
+    ],
+    chapter1_dialogue: [
+      { speaker: "David", text: "Este era el Starbucks del Oasis... ¿te acuerdas?" },
+      { speaker: "Fátima", text: "Cómo olvidarlo. Estabas más nervioso que yo." },
+      { speaker: "David", text: "Pedimos café y no dejamos de hablar por horas." },
+      { speaker: "Fátima", text: "Y entonces pasó..." }
+    ]
+  };
+
+  const DialogueManager = {
+    active: false, lines: [], index: 0,
+    start(id) {
+      this.lines = DIALOGUES[id] || [];
+      this.index = 0;
+      this.active = true;
+      this._render();
+      dialogueBox.classList.add("visible");
+    },
+    advance() {
+      if (!this.active) return;
+      this.index++;
+      if (this.index >= this.lines.length) this.end();
+      else this._render();
+    },
+    end() {
+      this.active = false;
+      dialogueBox.classList.remove("visible");
+    },
+    _render() {
+      const line = this.lines[this.index];
+      dialogueName.textContent = line.speaker;
+      dialogueText.textContent = line.text;
+    }
+  };
+
+  // ---------------------------------------------------------------
+  // DOM refs
+  // ---------------------------------------------------------------
+  const canvas = document.getElementById("game");
+  const ctx = canvas.getContext("2d");
+  const overlay = document.getElementById("overlay");
+  const overlayText = document.getElementById("overlayText");
+  const overlayButtons = document.getElementById("overlayButtons");
+  const dialogueBox = document.getElementById("dialogueBox");
+  const dialogueName = document.getElementById("dialogueName");
+  const dialogueText = document.getElementById("dialogueText");
+  const fadeEl = document.getElementById("fade");
+  const toastEl = document.getElementById("toast");
+  const hudChapter = document.getElementById("hudChapter");
+  const hudItems = document.getElementById("hudItems");
+  const joystickZone = document.getElementById("joystickZone");
+  const joystickKnob = document.getElementById("joystickKnob");
+  const interactBtn = document.getElementById("interactBtn");
+
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add("show");
+    setTimeout(() => toastEl.classList.remove("show"), 2200);
+  }
+  async function fadeOut() { fadeEl.classList.add("on"); await new Promise(r => setTimeout(r, 460)); }
+  async function fadeIn() { fadeEl.classList.remove("on"); await new Promise(r => setTimeout(r, 460)); }
+
+  function updateHud() {
+    const names = { hub: "Cineteca", chapter1: "Cap. 1 · Oasis Coyoacán" };
+    hudChapter.textContent = names[GameManager.currentChapter] || GameManager.currentChapter;
+    hudItems.textContent = "Recuerdos: " + GameManager.inventory.length;
+  }
+
+  // ---------------------------------------------------------------
+  // Joystick táctil (Pointer Events — funciona en iPhone/iPad Safari)
+  // ---------------------------------------------------------------
+  const joystickVector = { x: 0, y: 0 };
+  let joystickPointerId = null;
+  const JOY_RADIUS = 34;
+
+  function joystickPointerDown(e) {
+    joystickPointerId = e.pointerId;
+    joystickZone.setPointerCapture(e.pointerId);
+    updateJoystick(e);
+  }
+  function updateJoystick(e) {
+    const rect = joystickZone.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    let dx = e.clientX - cx;
+    let dy = e.clientY - cy;
+    const dist = Math.min(Math.hypot(dx, dy), JOY_RADIUS);
+    const angle = Math.atan2(dy, dx);
+    dx = Math.cos(angle) * dist;
+    dy = Math.sin(angle) * dist;
+    joystickKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+    joystickVector.x = dx / JOY_RADIUS;
+    joystickVector.y = dy / JOY_RADIUS;
+  }
+  function joystickPointerUp(e) {
+    if (e.pointerId !== joystickPointerId) return;
+    joystickPointerId = null;
+    joystickVector.x = 0; joystickVector.y = 0;
+    joystickKnob.style.transform = `translate(0px, 0px)`;
+  }
+  joystickZone.addEventListener("pointerdown", joystickPointerDown);
+  joystickZone.addEventListener("pointermove", (e) => { if (e.pointerId === joystickPointerId) updateJoystick(e); });
+  joystickZone.addEventListener("pointerup", joystickPointerUp);
+  joystickZone.addEventListener("pointercancel", joystickPointerUp);
+
+  interactBtn.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    interactBtn.classList.add("pressed");
+    onInteract();
+  });
+  interactBtn.addEventListener("pointerup", () => interactBtn.classList.remove("pressed"));
+  dialogueBox.addEventListener("pointerdown", () => DialogueManager.advance());
+
+  // Teclado también funciona (útil al probar en escritorio)
+  const keys = new Set();
+  window.addEventListener("keydown", (e) => {
+    keys.add(e.key.toLowerCase());
+    if (e.key === " ") { e.preventDefault(); onInteract(); }
+  });
+  window.addEventListener("keyup", (e) => keys.delete(e.key.toLowerCase()));
+
+  function onInteract() {
+    if (DialogueManager.active) { DialogueManager.advance(); return; }
+    if (currentScene && currentScene.tryInteract) currentScene.tryInteract();
+  }
+
+  // ---------------------------------------------------------------
+  // Jugador
+  // ---------------------------------------------------------------
+  const player = { x: 100, y: 300, w: 12, h: 16, speed: 70, dir: "down" };
+
+  function movePlayer(dt, bounds) {
+    let dx = 0, dy = 0;
+    if (keys.has("arrowleft") || keys.has("a")) dx -= 1;
+    if (keys.has("arrowright") || keys.has("d")) dx += 1;
+    if (keys.has("arrowup") || keys.has("w")) dy -= 1;
+    if (keys.has("arrowdown") || keys.has("s")) dy += 1;
+
+    if (dx === 0 && dy === 0 && (Math.abs(joystickVector.x) > 0.08 || Math.abs(joystickVector.y) > 0.08)) {
+      dx = joystickVector.x;
+      dy = joystickVector.y;
+    }
+
+    const mag = Math.hypot(dx, dy);
+    if (mag > 0.05) {
+      const nx = dx / Math.max(mag, 1);
+      const ny = dy / Math.max(mag, 1);
+      player.x += nx * player.speed * dt;
+      player.y += ny * player.speed * dt;
+      if (Math.abs(dx) > Math.abs(dy)) player.dir = dx > 0 ? "right" : "left";
+      else player.dir = dy > 0 ? "down" : "up";
+    }
+    player.x = Math.max(bounds.x0, Math.min(bounds.x1 - player.w, player.x));
+    player.y = Math.max(bounds.y0, Math.min(bounds.y1 - player.h, player.y));
+  }
+
+  function drawCharacter(x, y, bodyColor, faceColor, dir) {
+    ctx.fillStyle = "rgba(0,0,0,0.25)";
+    ctx.fillRect(x, y + 15, 12, 3);
+    ctx.fillStyle = bodyColor;
+    ctx.fillRect(x, y, 12, 16);
+    ctx.fillStyle = faceColor;
+    const fx = dir === "left" ? x + 1 : dir === "right" ? x + 7 : x + 3;
+    ctx.fillRect(fx, y + 3, 4, 3);
+  }
+
+  function overlaps(ax, ay, aw, ah, bx, by, bw, bh) {
+    return ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
+  }
+
+  // ---------------------------------------------------------------
+  // Escenas (layout vertical, 216 x 384)
+  // ---------------------------------------------------------------
+  let currentScene = null;
+
+  const HubScene = {
+    bounds: { x0: 8, y0: 24, x1: 208, y1: 364 },
+    david: { x: 110, y: 210, w: 12, h: 16 },
+
+    enter() { player.x = 100; player.y = 300; updateHud(); },
+
+    tryInteract() {
+      if (overlaps(player.x, player.y, player.w, player.h,
+                    this.david.x - 12, this.david.y - 12, this.david.w + 24, this.david.h + 24)) {
+        DialogueManager.start("hub_david_default");
+      }
+    },
+
+    update(dt) {
+      movePlayer(dt, this.bounds);
+    },
+
+    draw() {
+      ctx.fillStyle = "#241a26";
+      ctx.fillRect(0, 0, 216, 384);
+      ctx.fillStyle = "#3a2c38";
+      ctx.fillRect(8, 24, 200, 340);
+      for (let i = 0; i < 4; i++) {
+        ctx.fillStyle = "rgba(242,193,78,0.10)";
+        ctx.beginPath();
+        ctx.arc(40 + (i % 2) * 130, 70 + Math.floor(i / 2) * 160, 30, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      drawCharacter(this.david.x, this.david.y, "#7a6a55", "#e0c9a6", "down");
+      drawCharacter(player.x, player.y, "#a45a72", "#e8b8a0", player.dir);
+
+      ctx.fillStyle = "rgba(245,233,220,0.5)";
+      ctx.font = "8px Georgia";
+      ctx.fillText("Cineteca Nacional", 62, 350);
+      ctx.fillText("nuestro lugar seguro", 54, 360);
+    }
+  };
+
+  const Chapter1Scene = {
+    bounds: { x0: 8, y0: 24, x1: 208, y1: 364 },
+    david: { x: 100, y: 150, w: 12, h: 16 },
+    collectible: { x: 60, y: 110, w: 8, h: 8, taken: false, id: "vaso_starbucks" },
+    exitDoor: { x: 170, y: 170, w: 26, h: 18 },
+
+    enter() {
+      player.x = 40; player.y = 300;
+      this.collectible.taken = GameManager.inventory.includes("vaso_starbucks");
+      updateHud();
+    },
+
+    tryInteract() {
+      if (overlaps(player.x, player.y, player.w, player.h,
+                    this.david.x - 12, this.david.y - 12, this.david.w + 24, this.david.h + 24)) {
+        DialogueManager.start("chapter1_dialogue");
+      }
+    },
+
+    update(dt) {
+      movePlayer(dt, this.bounds);
+      if (!this.collectible.taken &&
+          overlaps(player.x, player.y, player.w, player.h,
+                   this.collectible.x, this.collectible.y, this.collectible.w, this.collectible.h)) {
+        this.collectible.taken = true;
+        if (GameManager.addItem(this.collectible.id)) {
+          showToast("Recuerdo obtenido: Vaso de Starbucks");
+          GameManager.persist();
+          updateHud();
+        }
+      }
+      if (overlaps(player.x, player.y, player.w, player.h,
+                    this.exitDoor.x, this.exitDoor.y, this.exitDoor.w, this.exitDoor.h)) {
+        GameManager.completeChapter("chapter1");
+        GameManager.persist();
+        goToHub();
+      }
+    },
+
+    draw() {
+      ctx.fillStyle = "#6b4d30";
+      ctx.fillRect(0, 0, 216, 384);
+      ctx.fillStyle = "#8a6b48";
+      ctx.fillRect(8, 24, 200, 340);
+      ctx.fillStyle = "#5c4530";
+      ctx.fillRect(150, 220, 34, 24);
+      ctx.fillRect(30, 220, 34, 24);
+
+      if (!this.collectible.taken) {
+        ctx.fillStyle = "#e8d9c0";
+        ctx.fillRect(this.collectible.x, this.collectible.y, this.collectible.w, this.collectible.h);
+        ctx.fillStyle = "#6b4a2a";
+        ctx.fillRect(this.collectible.x, this.collectible.y, this.collectible.w, 2);
+      }
+
+      ctx.fillStyle = "#c8895a";
+      ctx.fillRect(this.exitDoor.x, this.exitDoor.y, this.exitDoor.w, this.exitDoor.h);
+      ctx.fillStyle = "#f2c14e";
+      ctx.font = "8px Georgia";
+      ctx.fillText("Volver", this.exitDoor.x, this.exitDoor.y - 4);
+
+      drawCharacter(this.david.x, this.david.y, "#7a6a55", "#e0c9a6", "down");
+      drawCharacter(player.x, player.y, "#a45a72", "#e8b8a0", player.dir);
+
+      ctx.fillStyle = "rgba(245,233,220,0.6)";
+      ctx.font = "8px Georgia";
+      ctx.fillText("Cap. 1 — La primera vez", 48, 350);
+      ctx.fillText("que te vi", 84, 360);
+    }
+  };
+
+  async function goToChapter1() {
+    if (currentScene === Chapter1Scene) return;
+    await fadeOut();
+    GameManager.currentChapter = "chapter1";
+    currentScene = Chapter1Scene;
+    Chapter1Scene.enter();
+    await fadeIn();
+  }
+  
+  window.goToChapter1 = goToChapter1;
+  async function goToHub() {
+    await fadeOut();
+    GameManager.currentChapter = "hub";
+    currentScene = HubScene;
+    HubScene.enter();
+    await fadeIn();
+  }
+
+  // ---------------------------------------------------------------
+  // Loop
+  // ---------------------------------------------------------------
+  let lastTime = performance.now();
+  function loop(now) {
+    const dt = Math.min((now - lastTime) / 1000, 0.05);
+    lastTime = now;
+    if (currentScene && overlay.classList.contains("hidden")) {
+      currentScene.update(dt);
+      currentScene.draw();
+    }
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+
+  // ---------------------------------------------------------------
+  // Intro + Menú
+  // ---------------------------------------------------------------
+  const INTRO_LINES = [
+    "Hay personas que llegan por una pantalla…",
+    "…y un día dejan de caber dentro de ella."
+  ];
+
+  function setOverlay(html, buttons) {
+    overlayText.innerHTML = html;
+    overlayButtons.innerHTML = "";
+    buttons.forEach(b => {
+      const btn = document.createElement("button");
+      btn.textContent = b.label;
+      btn.disabled = !!b.disabled;
+      btn.onclick = b.onClick;
+      overlayButtons.appendChild(btn);
+    });
+  }
+
+  async function playIntro() {
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, 216, 384);
+    for (const line of INTRO_LINES) {
+      setOverlay(`<p style="opacity:0.9">${line}</p>`, []);
+      await new Promise(r => setTimeout(r, 2200));
+    }
+  }
+
+  async function showMainMenu() {
+    const hasSave = await SaveManager.hasSave();
+    setOverlay(
+      `<p>Un regalo de aniversario, en forma de mundo pequeño.</p>`,
+      [
+        { label: "Nueva Partida", onClick: startNewGame },
+        { label: "Continuar", disabled: !hasSave, onClick: continueGame }
+      ]
+    );
+  }
+
+  async function startNewGame() {
+    GameManager.reset();
+    overlay.classList.add("hidden");
+    currentScene = HubScene;
+    HubScene.enter();
+    await GameManager.persist();
+  }
+  async function continueGame() {
+    await GameManager.restore();
+    overlay.classList.add("hidden");
+    if (GameManager.currentChapter === "chapter1") { currentScene = Chapter1Scene; Chapter1Scene.enter(); }
+    else { currentScene = HubScene; HubScene.enter(); }
+  }
+
+  await playIntro();
+  await showMainMenu();
+
+  // ============================================================
+  // FASE 2 — HOOK DE SOLO LECTURA (no altera nada de lo anterior)
+  // Únicamente expone referencias para que una capa externa pueda
+  // OBSERVAR el estado del juego. No envuelve, no reemplaza,
+  // no intercepta ninguna función existente.
+  // ============================================================
+  window.GameCore = {
+    ctx, canvas,
+    GameManager, SaveManager, DialogueManager,
+    get currentScene() { return currentScene; },
+    get player() { return player; }
+  };
+  window.dispatchEvent(new CustomEvent("gamecore:ready"));
+
+})();
+</script>
+
+<!-- ============================================================
+     FASE 2 — CAPAS VISUALES AMBIENTALES (no modifica la Fase 1)
+     Sin botones nuevos permanentes. Sin pantallas nuevas.
+     Sin cambios de jugabilidad. Solo ambiente y un momento narrativo.
+============================================================ -->
+<style>
+  #weatherLayer {
+    position:absolute; inset:0; pointer-events:none;
+    mix-blend-mode: soft-light; transition: background 1.6s ease;
+  }
+  /* IMPORTANTE: la Fase 1 define `canvas { background: #000; }` de forma
+     genérica para el canvas del juego. Sin esta línea, ese mismo fondo
+     negro opaco se heredaría aquí y taparía todo el juego (ese fue el
+     bug de la pantalla negra). Por eso se fija explícitamente transparente. */
+  #fxCanvas {
+    position:absolute; inset:0; pointer-events:none;
+    width:100%; height:100%;
+    background: transparent;
+  }
+  #memoryFlash {
+    position:absolute; inset:0; background:#fff; opacity:0; pointer-events:none;
+    transition: opacity 0.06s ease;
+  }
+  #memoryPrompt {
+    position:absolute; display:none;
+    transform: translate(-50%, -140%);
+    background: rgba(20,14,20,0.9);
+    border: 1px solid var(--accent, #f2c14e);
+    color: var(--accent, #f2c14e);
+    font-size: 10px; padding: 4px 8px; border-radius: 10px;
+    pointer-events: auto; touch-action: none;
+    white-space: nowrap;
+  }
+</style>
+<script>
+(function () {
+  "use strict";
+
+  function whenCoreReady(cb) {
+    if (window.GameCore) return cb();
+    window.addEventListener("gamecore:ready", cb, { once: true });
+  }
+
+  whenCoreReady(function () {
+    const Core = window.GameCore;
+    const wrap = document.getElementById("canvasWrap");
+
+    const weatherLayer = document.createElement("div");
+    weatherLayer.id = "weatherLayer";
+    wrap.appendChild(weatherLayer);
+
+    const fxCanvas = document.createElement("canvas");
+    fxCanvas.id = "fxCanvas";
+    fxCanvas.width = Core.canvas.width;
+    fxCanvas.height = Core.canvas.height;
+    wrap.appendChild(fxCanvas);
+    const fxCtx = fxCanvas.getContext("2d");
+
+    const memoryFlash = document.createElement("div");
+    memoryFlash.id = "memoryFlash";
+    wrap.appendChild(memoryFlash);
+
+    const memoryPrompt = document.createElement("div");
+    memoryPrompt.id = "memoryPrompt";
+    memoryPrompt.textContent = "📷 Tomar recuerdo";
+    wrap.appendChild(memoryPrompt);
+
+    function worldToScreen(x, y) {
+      const rect = Core.canvas.getBoundingClientRect();
+      const wrapRect = wrap.getBoundingClientRect();
+      const scaleX = rect.width / Core.canvas.width;
+      const scaleY = rect.height / Core.canvas.height;
+      return {
+        left: (x * scaleX) + (rect.left - wrapRect.left),
+        top: (y * scaleY) + (rect.top - wrapRect.top)
+      };
+    }
+
+    // ============================================================
+    // 1. CLIMA / ILUMINACIÓN — overlay de color por capítulo, ambiental
+    // ============================================================
+    const WeatherLayer = {
+      map: {
+        hub: "linear-gradient(180deg, rgba(255,220,180,0.06), rgba(120,80,140,0.08))",
+        chapter1: "linear-gradient(180deg, rgba(255,210,120,0.14), rgba(255,180,90,0.04))"
+      },
+      update() {
+        const id = Core.GameManager.currentChapter;
+        weatherLayer.style.background = this.map[id] || "transparent";
+      }
+    };
+
+    // ============================================================
+    // 2. MARIPOSAS — partículas ambientales suaves, no interactivas
+    // ============================================================
+    const Butterflies = {
+      particles: [],
+      spawn(x, y, intensity = 1) {
+        const count = Math.round(2 * intensity);
+        for (let i = 0; i < count; i++) {
+          this.particles.push({
+            x, y,
+            vx: (Math.random() - 0.5) * 14,
+            vy: -8 - Math.random() * 10,
+            age: 0, life: 2.2 + Math.random(),
+            wobble: Math.random() * Math.PI * 2
+          });
+        }
+      },
+      update(dt) {
+        this.particles.forEach(p => {
+          p.age += dt; p.wobble += dt * 4;
+          p.x += (p.vx * dt) + Math.sin(p.wobble) * 5 * dt;
+          p.y += p.vy * dt; p.vy += 3 * dt;
+        });
+        this.particles = this.particles.filter(p => p.age < p.life);
+      },
+      draw(fctx) {
+        this.particles.forEach(p => {
+          const a = Math.max(0, 1 - p.age / p.life);
+          fctx.fillStyle = `rgba(232,160,176,${a})`;
+          fctx.beginPath();
+          fctx.ellipse(p.x - 2, p.y, 2, 1.4, Math.sin(p.wobble), 0, Math.PI * 2);
+          fctx.ellipse(p.x + 2, p.y, 2, 1.4, -Math.sin(p.wobble), 0, Math.PI * 2);
+          fctx.fill();
+        });
+      }
+    };
+
+    // ============================================================
+    // 3. IDLE — sin input por un rato: una pequeña señal visual
+    // ============================================================
+    const IdleAmbient = {
+      lastInput: performance.now(),
+      threshold: 9000,
+      triggered: false,
+      registerActivity() { this.lastInput = performance.now(); this.triggered = false; },
+      update() {
+        if (!this.triggered && performance.now() - this.lastInput > this.threshold) {
+          this.triggered = true;
+          const p = Core.player;
+          Butterflies.spawn(p.x + 6, p.y, 1);
+        }
+      }
+    };
+    ["pointerdown", "keydown"].forEach(evt => {
+      window.addEventListener(evt, () => IdleAmbient.registerActivity(), { passive: true });
+    });
+
+    // ============================================================
+    // 4. AUDIO AMBIENTAL POR CAPAS — muy sutil, activado con el primer toque
+    // ============================================================
+    const AmbientAudio = (function () {
+      let ctx = null, layer = null;
+      function ensure() {
+        if (ctx) return;
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return;
+        ctx = new AC();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine"; osc.frequency.value = 110;
+        gain.gain.value = 0;
+        osc.connect(gain).connect(ctx.destination);
+        osc.start();
+        layer = { osc, gain };
+      }
+      return {
+        enable(volume = 0.02) {
+          ensure();
+          if (!ctx) return;
+          layer.gain.gain.linearRampToValueAtTime(volume, ctx.currentTime + 1.2);
+        },
+        playShutter() {
+          ensure();
+          if (!ctx) return;
+          const o = ctx.createOscillator();
+          const g = ctx.createGain();
+          o.type = "square"; o.frequency.value = 900;
+          g.gain.value = 0.05;
+          o.connect(g).connect(ctx.destination);
+          o.start();
+          g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.08);
+          o.stop(ctx.currentTime + 0.09);
+        }
+      };
+    })();
+    window.addEventListener("pointerdown", () => AmbientAudio.enable(0.018), { once: true });
+
+    // ============================================================
+    // 5. MOMENTO NARRATIVO ÚNICO — "Tomar recuerdo"
+    //    Ubicación PROVISIONAL (fácil de mover: solo cambiar MEMORY_POINT).
+    // ============================================================
+    const MEMORY_POINT = { chapter: "chapter1", x: 150, y: 260, radius: 16 };
+    const MEMORY_FLAG_KEY = "fatima_memory_ch1_taken";
+    let memoryAlreadyTaken = localStorage.getItem(MEMORY_FLAG_KEY) === "true";
+    let memoryPromptVisible = false;
+
+    function showMemoryPrompt() {
+      if (memoryPromptVisible) return;
+      memoryPromptVisible = true;
+      const pos = worldToScreen(MEMORY_POINT.x, MEMORY_POINT.y);
+      memoryPrompt.style.left = pos.left + "px";
+      memoryPrompt.style.top = pos.top + "px";
+      memoryPrompt.style.display = "block";
+    }
+    function hideMemoryPrompt() {
+      memoryPromptVisible = false;
+      memoryPrompt.style.display = "none";
+    }
+    function takeMemory() {
+      if (memoryAlreadyTaken) return;
+      memoryAlreadyTaken = true;
+      hideMemoryPrompt();
+      memoryFlash.style.opacity = "0.95";
+      setTimeout(() => (memoryFlash.style.opacity = "0"), 70);
+      AmbientAudio.playShutter();
+      try { localStorage.setItem(MEMORY_FLAG_KEY, "true"); } catch (e) { /* no crítico */ }
+    }
+    memoryPrompt.addEventListener("pointerdown", (e) => { e.preventDefault(); takeMemory(); });
+
+    function updateMemoryMoment() {
+      if (memoryAlreadyTaken) { if (memoryPromptVisible) hideMemoryPrompt(); return; }
+      if (Core.GameManager.currentChapter !== MEMORY_POINT.chapter) { if (memoryPromptVisible) hideMemoryPrompt(); return; }
+      const p = Core.player;
+      const dx = (p.x + p.w / 2) - MEMORY_POINT.x;
+      const dy = (p.y + p.h / 2) - MEMORY_POINT.y;
+      const near = Math.hypot(dx, dy) < MEMORY_POINT.radius;
+      if (near) showMemoryPrompt(); else hideMemoryPrompt();
+    }
+
+    // ============================================================
+    // Loop propio de Fase 2 — no toca ni reemplaza el loop del juego
+    // ============================================================
+    let last = performance.now();
+    function fxLoop(now) {
+      const dt = Math.min((now - last) / 1000, 0.05);
+      last = now;
+      WeatherLayer.update();
+      Butterflies.update(dt);
+      fxCtx.clearRect(0, 0, fxCanvas.width, fxCanvas.height);
+      Butterflies.draw(fxCtx);
+      IdleAmbient.update();
+      updateMemoryMoment();
+      requestAnimationFrame(fxLoop);
+    }
+    requestAnimationFrame(fxLoop);
+  });
+})();
+</script>
+
+<!-- ============================================================
+     FASE 2A — AMBIENTE Y VIDA DEL MUNDO
+     Capa completamente independiente. Solo lee GameCore (solo lectura).
+     No modifica Fase 1 ni el bloque de Fase 2 anterior.
+     No agrega botones, menús, HUD, escenas, capítulos ni mecánicas.
+============================================================ -->
+<style>
+  #fx2aCanvas {
+    position:absolute; inset:0; pointer-events:none;
+    width:100%; height:100%;
+    /* Transparente explícito: la Fase 1 define `canvas { background:#000 }`
+       de forma genérica y sin esto se heredaría fondo negro opaco aquí. */
+    background: transparent;
+  }
+</style>
+<script>
+(function () {
+  "use strict";
+
+  function whenCoreReady(cb) {
+    if (window.GameCore) return cb();
+    window.addEventListener("gamecore:ready", cb, { once: true });
+  }
+
+  whenCoreReady(function () {
+    const Core = window.GameCore;
+    const wrap = document.getElementById("canvasWrap");
+    const W = Core.canvas.width, H = Core.canvas.height;
+
+    const fx2a = document.createElement("canvas");
+    fx2a.id = "fx2aCanvas";
+    fx2a.width = W;
+    fx2a.height = H;
+    wrap.appendChild(fx2a);
+    const ctx2a = fx2a.getContext("2d");
+
+    // ---------------------------------------------------------
+    // Perfiles de atmósfera por escenario. hub y chapter1 ya
+    // existen en el juego; chapter3/chapter4/final quedan listos
+    // para cuando esas escenas se agreguen (no crean nada ahora).
+    // ---------------------------------------------------------
+    const SCENE_PROFILES = {
+      hub: {
+        tint: "rgba(255,170,90,0.05)",
+        particle: "motes", particleColor: "255,200,140",
+        lights: [{ x: 40, y: 60, r: 22 }, { x: 176, y: 90, r: 18 }]
+      },
+      chapter1: {
+        tint: "rgba(255,225,140,0.07)",
+        particle: "sunSparkle", particleColor: "255,235,180",
+        lights: [{ x: 60, y: 50, r: 26 }]
+      },
+      chapter3: {
+        tint: "rgba(180,220,160,0.05)",
+        particle: "leaves", particleColor: "150,200,120",
+        lights: []
+      },
+      chapter4: {
+        tint: "rgba(255,130,80,0.09)",
+        particle: "dust", particleColor: "255,170,110",
+        lights: [{ x: 100, y: 40, r: 30 }]
+      },
+      final: {
+        tint: "rgba(10,10,40,0.28)",
+        particle: "stars", particleColor: "230,230,255",
+        lights: []
+      }
+    };
+
+    // ---------------------------------------------------------
+    // Pool de partículas — se reutilizan, nunca se crean de más
+    // (evita presión sobre el recolector de basura en móvil).
+    // ---------------------------------------------------------
+    const MAX_PARTICLES = 22;
+    const pool = [];
+    for (let i = 0; i < MAX_PARTICLES; i++) {
+      pool.push({ active: false, x: 0, y: 0, vx: 0, vy: 0, size: 0, alpha: 0, phase: 0, kind: "" });
+    }
+    function activateParticle(kind) {
+      const p = pool.find(pp => !pp.active);
+      if (!p) return;
+      p.active = true; p.kind = kind;
+      p.phase = Math.random() * Math.PI * 2;
+      p.size = 1 + Math.random() * 2;
+      p.alpha = 0.15 + Math.random() * 0.3;
+      if (kind === "leaves") {
+        p.x = Math.random() * W; p.y = -6;
+        p.vx = 3 + Math.random() * 2; p.vy = 5 + Math.random() * 3;
+      } else if (kind === "stars") {
+        p.x = Math.random() * W; p.y = Math.random() * (H * 0.55);
+        p.vx = 0; p.vy = 0; p.size = 0.6 + Math.random();
+      } else {
+        p.x = Math.random() * W; p.y = Math.random() * H;
+        p.vx = (Math.random() - 0.5) * 3; p.vy = -1.5 - Math.random() * 3;
+      }
+    }
+    function ensurePopulation(kind, count) {
+      const active = pool.filter(p => p.active && p.kind === kind).length;
+      for (let i = active; i < count; i++) activateParticle(kind);
+    }
+    function updateParticles(dt) {
+      for (const p of pool) {
+        if (!p.active) continue;
+        p.phase += dt * 1.5;
+        if (p.kind === "stars") { p.alpha = 0.25 + Math.sin(p.phase) * 0.2; continue; }
+        p.x += p.vx * dt * 6;
+        p.y += p.vy * dt * 6;
+        if (p.kind === "leaves") p.x += Math.sin(p.phase) * 5 * dt;
+        if (p.y < -10 || p.y > H + 10 || p.x < -10 || p.x > W + 10) p.active = false;
+      }
+    }
+    function drawParticles(colorHint) {
+      for (const p of pool) {
+        if (!p.active) continue;
+        ctx2a.fillStyle = `rgba(${colorHint},${p.alpha.toFixed(2)})`;
+        ctx2a.beginPath();
+        ctx2a.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx2a.fill();
+      }
+    }
+
+    // ---------------------------------------------------------
+    // Luces ambientales — glow suave y pequeño, look pixel art
+    // (sin bloom exagerado).
+    // ---------------------------------------------------------
+    function drawLights(lights, t) {
+      lights.forEach((l, i) => {
+        const pulse = 0.75 + 0.25 * Math.sin(t * 0.8 + i);
+        const grad = ctx2a.createRadialGradient(l.x, l.y, 0, l.x, l.y, l.r);
+        grad.addColorStop(0, `rgba(255,210,140,${(0.14 * pulse).toFixed(3)})`);
+        grad.addColorStop(1, "rgba(255,210,140,0)");
+        ctx2a.fillStyle = grad;
+        ctx2a.beginPath();
+        ctx2a.arc(l.x, l.y, l.r, 0, Math.PI * 2);
+        ctx2a.fill();
+      });
+    }
+
+    // ---------------------------------------------------------
+    // Animación de escenografía — mecido lento y decorativo.
+    // No son los sprites del juego, solo trazos ambientales.
+    // ---------------------------------------------------------
+    const swayAnchors = {
+      hub: [{ x: 30, y: 340 }, { x: 186, y: 340 }],
+      chapter1: [{ x: 20, y: 330 }, { x: 196, y: 330 }],
+      chapter3: [{ x: 40, y: 300 }, { x: 100, y: 320 }, { x: 170, y: 300 }],
+      chapter4: [{ x: 60, y: 320 }, { x: 150, y: 320 }],
+      final: []
+    };
+    function drawSway(anchors, t) {
+      ctx2a.strokeStyle = "rgba(120,90,60,0.22)";
+      ctx2a.lineWidth = 2;
+      anchors.forEach((a, i) => {
+        const sway = Math.sin(t * 0.4 + i * 1.3) * 3;
+        ctx2a.beginPath();
+        ctx2a.moveTo(a.x, a.y);
+        ctx2a.quadraticCurveTo(a.x + sway, a.y - 10, a.x + sway * 1.4, a.y - 20);
+        ctx2a.stroke();
+      });
+    }
+
+    // ---------------------------------------------------------
+    // Arquitectura de música por capas — SOLO estructura, sin
+    // archivos de audio reales todavía. La pista base nunca se
+    // reinicia; las capas se agregan/quitan con fundes suaves.
+    // ---------------------------------------------------------
+    const MusicLayers = (function () {
+      let actx = null;
+      const layers = {};
+      function ensureCtx() {
+        if (!actx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) actx = new AC();
+        }
+        return actx;
+      }
+      function makeLayer() {
+        const ac = ensureCtx();
+        if (!ac) return null;
+        const osc = ac.createOscillator();
+        const gain = ac.createGain();
+        osc.type = "sine";
+        osc.frequency.value = 0; // silencioso: solo arquitectura por ahora
+        gain.gain.value = 0;
+        osc.connect(gain).connect(ac.destination);
+        osc.start();
+        return { osc, gain };
+      }
+      return {
+        ensureBaseTrack() { if (!layers.base) layers.base = makeLayer(); },
+        addLayer(name) {
+          this.ensureBaseTrack();
+          const ac = ensureCtx();
+          if (!ac || layers[name]) return;
+          layers[name] = makeLayer();
+        },
+        removeLayer(name) {
+          const l = layers[name];
+          const ac = ensureCtx();
+          if (!l || !ac) return;
+          l.gain.gain.linearRampToValueAtTime(0, ac.currentTime + 0.8);
+        }
+      };
+    })();
+
+    // Enganche automático y no invasivo: observa el capítulo actual
+    // (solo lectura vía GameCore) y agrega/quita una capa musical.
+    let lastChapterSeen = null;
+    function watchChapterForMusic() {
+      const id = Core.GameManager.currentChapter;
+      if (id === lastChapterSeen) return;
+      if (lastChapterSeen === "chapter1") MusicLayers.removeLayer("piano");
+      if (id === "chapter1") MusicLayers.addLayer("piano");
+      lastChapterSeen = id;
+    }
+
+    // ---------------------------------------------------------
+    // Loop propio de Fase 2A — independiente de Fase 1 y Fase 2.
+    // ---------------------------------------------------------
+    const startTime = performance.now();
+    let last = startTime;
+    function loop(now) {
+      const dt = Math.min((now - last) / 1000, 0.05);
+      const t = (now - startTime) / 1000;
+      last = now;
+
+      const chapterId = Core.GameManager.currentChapter;
+      const profile = SCENE_PROFILES[chapterId];
+
+      ctx2a.clearRect(0, 0, W, H);
+
+      if (profile) {
+        ctx2a.fillStyle = profile.tint;
+        ctx2a.fillRect(0, 0, W, H);
+
+        ensurePopulation(profile.particle, profile.particle === "stars" ? 16 : 7);
+        updateParticles(dt);
+        drawParticles(profile.particleColor);
+        drawLights(profile.lights, t);
+        drawSway(swayAnchors[chapterId] || [], t);
+      } else {
+        for (const p of pool) p.active = false;
+      }
+
+      watchChapterForMusic();
+      requestAnimationFrame(loop);
+    }
+    requestAnimationFrame(loop);
+  });
+})();
+</script>
+
+<!-- ============================================================
+     FASE 2B — ESTRUCTURA DEL MUNDO
+     Capa completamente independiente. Solo lee GameCore (solo lectura).
+     No modifica Fase 1, Fase 2 ni Fase 2A.
+     Sin diálogos, NPC, recuerdos, fotos, música nueva ni clima propio.
+     Solo mapas base reutilizables + conexión con el HUB.
+
+     ARQUITECTURA CORREGIDA:
+     - Todos los mapas usan el MISMO flujo de entrada/salida
+     - Transiciones con fadeOut/fadeIn (igual que Chapter1)
+     - Cooldown al volver al HUB para evitar re-entrada inmediata
+     - Posición segura en HUB después de salir
+============================================================ -->
+<style>
+  #worldCanvas {
+    position:absolute; inset:0; pointer-events:none;
+    width:100%; height:100%;
+    /* Transparente explícito (mismo motivo que en fxCanvas/fx2aCanvas):
+       la Fase 1 define `canvas { background:#000 }` de forma genérica. */
+    background: transparent;
+  }
+  /* Joystick propio de Fase 2B — deliberadamente en la MISMA posición que
+     el joystick original, pero oculto (display:none) salvo cuando se está
+     explorando uno de estos mapas nuevos. Ver nota de diseño en el chat:
+     esto evita que el mismo control físico mueva a la vez al personaje
+     oculto de la Fase 1 y al de este mapa. */
+  #world2bJoystickZone {
+    position:absolute; left:18px; bottom:18px;
+    width:92px; height:92px; border-radius:50%;
+    background: rgba(245,233,220,0.08);
+    border: 1px solid rgba(245,233,220,0.25);
+    display:none; pointer-events:auto; touch-action:none;
+  }
+  #world2bJoystickKnob {
+    position:absolute; left:50%; top:50%;
+    width:40px; height:40px; margin-left:-20px; margin-top:-20px;
+    border-radius:50%;
+    background: rgba(232,160,176,0.55);
+    border: 1px solid var(--warm, #e8a0b0);
+  }
+</style>
+<script>
+(function () {
+  "use strict";
+
+  function whenCoreReady(cb) {
+    if (window.GameCore) return cb();
+    window.addEventListener("gamecore:ready", cb, { once: true });
+  }
+
+  whenCoreReady(function () {
+    const Core = window.GameCore;
+    const wrap = document.getElementById("canvasWrap");
+    const W = Core.canvas.width, H = Core.canvas.height;
+
+    const worldCanvas = document.createElement("canvas");
+    worldCanvas.id = "worldCanvas";
+    worldCanvas.width = W; worldCanvas.height = H;
+    wrap.appendChild(worldCanvas);
+    const wctx = worldCanvas.getContext("2d");
+
+    const joyZone = document.createElement("div");
+    joyZone.id = "world2bJoystickZone";
+    const joyKnob = document.createElement("div");
+    joyKnob.id = "world2bJoystickKnob";
+    joyZone.appendChild(joyKnob);
+    wrap.appendChild(joyZone);
+
+    // ============================================================
+    // SISTEMA DE TRANSICIONES — reutiliza fadeEl de Fase 1
+    // ============================================================
+    const fadeEl = document.getElementById("fade");
+    let isFading = false;
+
+    async function doFadeOut() {
+      if (isFading) return;
+      isFading = true;
+      fadeEl.classList.add("on");
+      await new Promise(r => setTimeout(r, 460));
+    }
+    async function doFadeIn() {
+      fadeEl.classList.remove("on");
+      await new Promise(r => setTimeout(r, 460));
+      isFading = false;
+    }
+
+    // ============================================================
+    // SISTEMA REUTILIZABLE DE DECORACIÓN
+    // ============================================================
+    function drawDecoration(ctx, d) {
+      switch (d.type) {
+        case "zone":
+          ctx.fillStyle = d.color;
+          ctx.fillRect(d.x, d.y, d.w, d.h);
+          if (d.label) {
+            ctx.fillStyle = "rgba(245,233,220,0.55)";
+            ctx.font = "7px Georgia";
+            ctx.fillText(d.label, d.x + 4, d.y + 10);
+          }
+          break;
+        case "tree":
+          ctx.fillStyle = "#5a3d24"; ctx.fillRect(d.x - 2, d.y, 4, 14);
+          ctx.fillStyle = "#3f6b3a";
+          ctx.beginPath(); ctx.arc(d.x, d.y - 6, 10, 0, Math.PI * 2); ctx.fill();
+          break;
+        case "bench":
+          ctx.fillStyle = "#7a5a3a";
+          ctx.fillRect(d.x, d.y, 16, 6);
+          ctx.fillRect(d.x, d.y + 6, 2, 6);
+          ctx.fillRect(d.x + 14, d.y + 6, 2, 6);
+          break;
+        case "lamp":
+          ctx.strokeStyle = "#555"; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.moveTo(d.x, d.y + 16); ctx.lineTo(d.x, d.y); ctx.stroke();
+          ctx.fillStyle = "rgba(255,220,140,0.8)";
+          ctx.beginPath(); ctx.arc(d.x, d.y - 2, 3, 0, Math.PI * 2); ctx.fill();
+          break;
+        case "planter":
+          ctx.fillStyle = "#6b4a2a"; ctx.fillRect(d.x, d.y + 6, 10, 6);
+          ctx.fillStyle = "#4a7a3a";
+          ctx.beginPath(); ctx.arc(d.x + 5, d.y + 4, 5, 0, Math.PI * 2); ctx.fill();
+          break;
+        case "path":
+          ctx.strokeStyle = "rgba(200,180,150,0.5)";
+          ctx.lineWidth = d.width || 10;
+          ctx.beginPath(); ctx.moveTo(d.x1, d.y1); ctx.lineTo(d.x2, d.y2); ctx.stroke();
+          break;
+        case "table":
+          ctx.fillStyle = "#5c4530"; ctx.fillRect(d.x, d.y, 20, 14);
+          break;
+        case "window":
+          ctx.fillStyle = "rgba(180,210,230,0.35)"; ctx.fillRect(d.x, d.y, d.w, d.h);
+          ctx.strokeStyle = "rgba(255,255,255,0.3)"; ctx.strokeRect(d.x, d.y, d.w, d.h);
+          break;
+        case "lake":
+          ctx.fillStyle = "rgba(90,140,180,0.55)";
+          ctx.beginPath(); ctx.ellipse(d.x, d.y, d.rx, d.ry, 0, 0, Math.PI * 2); ctx.fill();
+          break;
+        case "flower":
+          ctx.fillStyle = d.color || "#e07a9a";
+          ctx.beginPath(); ctx.arc(d.x, d.y, 2, 0, Math.PI * 2); ctx.fill();
+          break;
+        case "building":
+          ctx.fillStyle = d.color || "#4a3f4d";
+          ctx.fillRect(d.x, d.y, d.w, d.h);
+          break;
+      }
+    }
+
+    // ============================================================
+    // FÁBRICA REUTILIZABLE DE MAPAS
+    // Todo mapa nuevo (éste u otro futuro) solo necesita esta config:
+    // id, name, bg, bounds, spawn, decorations[], exit.
+    // Los próximos capítulos podrán reusar esto sin tocar el motor.
+    // ============================================================
+    function createWorldMap(cfg) {
+      return Object.assign({ playerPos: { x: cfg.spawn.x, y: cfg.spawn.y } }, cfg);
+    }
+
+    const MAP_BOUNDS = { x0: 8, y0: 24, x1: 208, y1: 364 };
+
+    const WORLD_MAPS = {
+      cinepolis: createWorldMap({
+        id: "cinepolis", name: "Cinépolis",
+        bg: "#241f30", bounds: MAP_BOUNDS, spawn: { x: 100, y: 330 },
+        decorations: [
+          { type: "zone", x: 16, y: 30, w: 184, h: 50, color: "#332c44", label: "Lobby" },
+          { type: "zone", x: 16, y: 90, w: 80, h: 44, color: "#3a2c22", label: "Dulcería" },
+          { type: "zone", x: 112, y: 90, w: 88, h: 44, color: "#1f2c34", label: "Acceso a salas" },
+          { type: "zone", x: 70, y: 150, w: 70, h: 26, color: "#2a2a2a", label: "(futuro: ICEE)" },
+          { type: "lamp", x: 30, y: 50 }, { type: "lamp", x: 186, y: 50 },
+          { type: "bench", x: 96, y: 200 }
+        ],
+        exit: { x: 92, y: 352, w: 32, h: 14 }
+      }),
+      chapultepec: createWorldMap({
+        id: "chapultepec", name: "Bosque de Chapultepec",
+        bg: "#2c3a2a", bounds: MAP_BOUNDS, spawn: { x: 100, y: 330 },
+        decorations: [
+          { type: "path", x1: 100, y1: 360, x2: 100, y2: 120, width: 14 },
+          { type: "tree", x: 40, y: 80 }, { type: "tree", x: 70, y: 60 },
+          { type: "tree", x: 150, y: 70 }, { type: "tree", x: 180, y: 100 },
+          { type: "tree", x: 30, y: 200 }, { type: "tree", x: 190, y: 220 },
+          { type: "lake", x: 140, y: 180, rx: 40, ry: 22 },
+          { type: "zone", x: 70, y: 250, w: 60, h: 34, color: "#3a4a30", label: "(futuro: picnic)" }
+        ],
+        exit: { x: 88, y: 352, w: 24, h: 14 }
+      }),
+      mitikah: createWorldMap({
+        id: "mitikah", name: "Mítikah",
+        bg: "#302c38", bounds: MAP_BOUNDS, spawn: { x: 100, y: 330 },
+        decorations: [
+          { type: "window", x: 20, y: 40, w: 60, h: 80 },
+          { type: "window", x: 136, y: 40, w: 60, h: 80 },
+          { type: "zone", x: 70, y: 140, w: 76, h: 40, color: "#241f2c", label: "Zona abierta" },
+          { type: "zone", x: 70, y: 220, w: 76, h: 34, color: "#2a2436", label: "(futuro: encuentro)" },
+          { type: "planter", x: 30, y: 170 }, { type: "planter", x: 180, y: 170 }
+        ],
+        exit: { x: 92, y: 352, w: 32, h: 14 }
+      }),
+      final: createWorldMap({
+        id: "final", name: "Escenario Final",
+        bg: "#151020", bounds: MAP_BOUNDS, spawn: { x: 100, y: 330 },
+        decorations: [
+          { type: "path", x1: 100, y1: 360, x2: 100, y2: 60, width: 12 },
+          { type: "flower", x: 70, y: 200, color: "#e8a0b0" },
+          { type: "flower", x: 130, y: 220, color: "#f2c14e" },
+          { type: "flower", x: 60, y: 260, color: "#e8a0b0" },
+          { type: "flower", x: 140, y: 150, color: "#e8a0b0" },
+          { type: "bench", x: 92, y: 100 }
+        ],
+        exit: { x: 92, y: 352, w: 32, h: 14 }
+      })
+    };
+
+    // Puntos de entrada desde el HUB
+    const HUB_ENTRY_POINTS = [
+      { target: "chapter1", x: 100, y: 60, label: "Cap. 1" },
+      { target: "cinepolis", x: 190, y: 90, label: "Cinépolis" },
+      { target: "chapultepec", x: 190, y: 280, label: "Chapultepec" },
+      { target: "mitikah", x: 26, y: 280, label: "Mítikah" },
+      { target: "final", x: 26, y: 90, label: "Camino" }
+    ]
+    const ENTRY_RADIUS = 16;
+    const HUB_SAFE_POS = { x: 100, y: 200 }; // Centro del HUB, lejos de todas las puertas
+    const COOLDOWN_DURATION = 1.5; // segundos
+
+    let activeMapId = null;
+    let hubCooldown = 0; // tiempo restante de cooldown en segundos
+
+    // ============================================================
+    // INPUT PROPIO — deliberadamente separado del de Fase 1.
+    // Se suprime el keydown/keyup de Fase 1 SOLO mientras un mapa
+    // nuevo está activo, para que el mismo teclado no mueva a la vez
+    // al jugador oculto del HUB.
+    // ============================================================
+    const worldKeys = new Set();
+    window.addEventListener("keydown", (e) => {
+      if (activeMapId) { worldKeys.add(e.key.toLowerCase()); e.stopPropagation(); }
+    }, { capture: true });
+    window.addEventListener("keyup", (e) => {
+      if (activeMapId) { worldKeys.delete(e.key.toLowerCase()); e.stopPropagation(); }
+    }, { capture: true });
+
+    let wJoyPointerId = null;
+    const worldJoystick = { x: 0, y: 0 };
+    const WJOY_RADIUS = 34;
+    function updateWJoy(e) {
+      const rect = joyZone.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2, cy = rect.top + rect.height / 2;
+      let dx = e.clientX - cx, dy = e.clientY - cy;
+      const dist = Math.min(Math.hypot(dx, dy), WJOY_RADIUS);
+      const angle = Math.atan2(dy, dx);
+      dx = Math.cos(angle) * dist; dy = Math.sin(angle) * dist;
+      joyKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+      worldJoystick.x = dx / WJOY_RADIUS; worldJoystick.y = dy / WJOY_RADIUS;
+    }
+    joyZone.addEventListener("pointerdown", (e) => { wJoyPointerId = e.pointerId; updateWJoy(e); });
+    joyZone.addEventListener("pointermove", (e) => { if (e.pointerId === wJoyPointerId) updateWJoy(e); });
+    ["pointerup", "pointercancel"].forEach(evt => joyZone.addEventListener(evt, (e) => {
+      if (e.pointerId !== wJoyPointerId) return;
+      wJoyPointerId = null; worldJoystick.x = 0; worldJoystick.y = 0;
+      joyKnob.style.transform = "translate(0px, 0px)";
+    }));
+
+    function movePlayerInMap(map, dt) {
+      let dx = 0, dy = 0;
+      if (worldKeys.has("arrowleft") || worldKeys.has("a")) dx -= 1;
+      if (worldKeys.has("arrowright") || worldKeys.has("d")) dx += 1;
+      if (worldKeys.has("arrowup") || worldKeys.has("w")) dy -= 1;
+      if (worldKeys.has("arrowdown") || worldKeys.has("s")) dy += 1;
+      if (dx === 0 && dy === 0 && (Math.abs(worldJoystick.x) > 0.08 || Math.abs(worldJoystick.y) > 0.08)) {
+        dx = worldJoystick.x; dy = worldJoystick.y;
+      }
+      const mag = Math.hypot(dx, dy);
+      if (mag > 0.05) {
+        const nx = dx / Math.max(mag, 1), ny = dy / Math.max(mag, 1);
+        map.playerPos.x += nx * 70 * dt;
+        map.playerPos.y += ny * 70 * dt;
+      }
+      map.playerPos.x = Math.max(map.bounds.x0, Math.min(map.bounds.x1 - 12, map.playerPos.x));
+      map.playerPos.y = Math.max(map.bounds.y0, Math.min(map.bounds.y1 - 16, map.playerPos.y));
+    }
+
+    function overlaps(ax, ay, aw, ah, bx, by, bw, bh) {
+      return ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
+    }
+
+    // ============================================================
+    // ENTRADA A MAPA — con fade (mismo patrón que goToChapter1)
+    // ============================================================
+    async function enterMap(id) {
+      if (isFading) return;
+
+      // Chapter1 usa el sistema de escenas de Fase 1 (mismo destino interno)
+      if (id === "chapter1") {
+        if (window.goToChapter1) {
+          await doFadeOut();
+          await window.goToChapter1();
+          await doFadeIn();
+        }
+        return;
+      }
+
+      const map = WORLD_MAPS[id];
+      if (!map) return;
+
+      await doFadeOut();
+      map.playerPos.x = map.spawn.x;
+      map.playerPos.y = map.spawn.y;
+      activeMapId = id;
+      joyZone.style.display = "block";
+      await doFadeIn();
+    }
+async function exitToHub() {
+      if (isFading) return;
+
+      await doFadeOut();
+      activeMapId = null;
+      joyZone.style.display = "none";
+
+      // Mover jugador del HUB a posición segura (centro, lejos de puertas)
+      Core.player.x = HUB_SAFE_POS.x;
+      Core.player.y = HUB_SAFE_POS.y;
+
+      // Establecer cooldown para evitar re-entrada inmediata
+      hubCooldown = COOLDOWN_DURATION;
+
+      await doFadeIn();
+    }
+
+    function drawPlayer(ctx, x, y) {
+      ctx.fillStyle = "rgba(0,0,0,0.25)"; ctx.fillRect(x, y + 15, 12, 3);
+      ctx.fillStyle = "#a45a72"; ctx.fillRect(x, y, 12, 16);
+      ctx.fillStyle = "#e8b8a0"; ctx.fillRect(x + 3, y + 3, 4, 3);
+    }
+
+    function drawHubEntryPoints(t) {
+      HUB_ENTRY_POINTS.forEach((ep, i) => {
+        const pulse = 0.6 + 0.2 * Math.sin(t * 1.2 + i);
+        wctx.fillStyle = `rgba(242,193,78,${pulse.toFixed(2)})`;
+        wctx.beginPath(); wctx.arc(ep.x, ep.y, 5, 0, Math.PI * 2); wctx.fill();
+        wctx.fillStyle = "rgba(245,233,220,0.7)";
+        wctx.font = "7px Georgia";
+        wctx.fillText(ep.label, ep.x - 14, ep.y - 8);
+      });
+    }
+
+    // ============================================================
+    // Loop propio de Fase 2B — independiente de Fase 1, 2 y 2A.
+    // ============================================================
+    const t0 = performance.now();
+    let last = t0;
+    function loop(now) {
+      const dt = Math.min((now - last) / 1000, 0.05);
+      const t = (now - t0) / 1000;
+      last = now;
+
+      // Actualizar cooldown
+      if (hubCooldown > 0) {
+        hubCooldown = Math.max(0, hubCooldown - dt);
+      }
+
+      wctx.clearRect(0, 0, W, H);
+
+      if (activeMapId) {
+        // --- DENTRO DE UN MAPA ---
+        const map = WORLD_MAPS[activeMapId];
+
+        // No procesar input ni colisiones durante fade
+        if (!isFading) {
+          movePlayerInMap(map, dt);
+        }
+
+        wctx.fillStyle = map.bg;
+        wctx.fillRect(0, 0, W, H);
+        map.decorations.forEach(d => drawDecoration(wctx, d));
+
+        wctx.fillStyle = "#c8895a";
+        wctx.fillRect(map.exit.x, map.exit.y, map.exit.w, map.exit.h);
+        wctx.fillStyle = "#f2c14e"; wctx.font = "8px Georgia";
+        wctx.fillText("Volver", map.exit.x - 4, map.exit.y - 4);
+
+        drawPlayer(wctx, map.playerPos.x, map.playerPos.y);
+
+        wctx.fillStyle = "rgba(245,233,220,0.6)"; wctx.font = "8px Georgia";
+        wctx.fillText(map.name, 12, 356);
+
+        // Detectar salida (solo si no está en fade)
+        if (!isFading && overlaps(map.playerPos.x, map.playerPos.y, 12, 16,
+                                  map.exit.x, map.exit.y, map.exit.w, map.exit.h)) {
+          exitToHub();
+        }
+      } else if (Core.GameManager.currentChapter === "hub") {
+        // --- EN EL HUB ---
+        // Dibujar puntos de entrada
+        drawHubEntryPoints(t);
+
+        // Verificar proximidad SOLO si no hay cooldown activo y no está en fade
+        if (!isFading && hubCooldown <= 0) {
+          const p = Core.player;
+          for (const ep of HUB_ENTRY_POINTS) {
+            if (Math.hypot((p.x + 6) - ep.x, (p.y + 8) - ep.y) < ENTRY_RADIUS) {
+              enterMap(ep.target);
+              break;
+            }
+          }
+        }
+      }
+
+      requestAnimationFrame(loop);
+    }
+    requestAnimationFrame(loop);
+  });
+})();
+</script>
+
+<!-- ============================================================
+     FASE 2A.2 — MÚSICA DINÁMICA POR CAPAS
+     Capa completamente independiente. Solo lee GameCore.
+     No modifica Fase 1, Fase 2, Fase 2A, Fase 2B ni Fase 2C.
+     No agrega botones, pantallas, HUD ni mecánicas.
+
+     Arquitectura:
+     - Una sola pista base que nunca se detiene ni reinicia.
+     - Capas adicionales que se funden suavemente (fade in/out).
+     - Cada escenario define qué capas deben estar activas.
+     - Al cambiar de escenario solo se añaden/quitan capas.
+     - La base continúa exactamente donde iba.
+============================================================ -->
+<script>
+(function () {
+  "use strict";
+
+  function whenCoreReady(cb) {
+    if (window.GameCore) return cb();
+    window.addEventListener("gamecore:ready", cb, { once: true });
+  }
+
+  whenCoreReady(function () {
+    const Core = window.GameCore;
+
+    // ============================================================
+    // MusicManager — sistema de música dinámica por capas
+    // ============================================================
+    const MusicManager = (function () {
+      // --- AudioContext único, creado bajo demanda ---
+      let ctx = null;
+      function getCtx() {
+        if (!ctx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) ctx = new AC();
+        }
+        return ctx;
+      }
+
+      // --- Estado interno ---
+      const FADE_TIME = 2.5;   // segundos para fundidos
+      const BASE_VOL  = 0.08;  // volumen base audible pero suave
+      const LAYER_VOL = 0.06;  // volumen por capa
+
+      // Pista base: siempre activa, nunca se detiene
+      let baseTrack = null;
+
+      // Capas: se crean una sola vez y se reutilizan
+      const layers = {};
+
+      // Definición de capas disponibles
+      // Cada capa tiene: frecuencia, tipo de onda, volumen objetivo
+      const LAYER_DEFS = {
+        piano:     { freq: 261.63, type: "sine",   vol: LAYER_VOL },        // C4
+        wind:      { freq: 146.83, type: "sine",   vol: LAYER_VOL * 0.6 },  // D3, más suave
+        strings:   { freq: 329.63, type: "triangle", vol: LAYER_VOL * 0.7 }, // E4
+        ambience:  { freq: 98.00,  type: "sine",   vol: LAYER_VOL * 0.5 },  // G2, muy sutil
+        night:     { freq: 110.00, type: "sine",   vol: LAYER_VOL * 0.5 }   // A2
+      };
+
+      // Perfiles por escenario: qué capas deben estar activas
+      const SCENE_PROFILES = {
+        hub:         { layers: [] },
+        chapter1:    { layers: ["piano"] },
+        cinepolis:   { layers: ["piano", "ambience"] },
+        chapultepec: { layers: ["wind", "piano"] },
+        mitikah:     { layers: ["strings"] },
+        final:       { layers: ["piano", "strings", "night"] }
+      };
+
+      // --- Crear pista base ---
+      function ensureBaseTrack() {
+        if (baseTrack) return;
+        const ac = getCtx();
+        if (!ac) return;
+
+        const osc = ac.createOscillator();
+        const gain = ac.createGain();
+        osc.type = "sine";
+        osc.frequency.value = 164.81; // E3, tono cálido y neutro
+        gain.gain.value = 0;
+        osc.connect(gain).connect(ac.destination);
+        osc.start();
+
+        // Fade in suave de la base
+        gain.gain.linearRampToValueAtTime(BASE_VOL, ac.currentTime + 3.0);
+
+        baseTrack = { osc, gain };
+      }
+
+      // --- Crear una capa (solo una vez) ---
+      function ensureLayer(name) {
+        if (layers[name]) return layers[name];
+        const def = LAYER_DEFS[name];
+        if (!def) return null;
+
+        const ac = getCtx();
+        if (!ac) return null;
+
+        const osc = ac.createOscillator();
+        const gain = ac.createGain();
+        osc.type = def.type;
+        osc.frequency.value = def.freq;
+        gain.gain.value = 0; // empieza en silencio
+        osc.connect(gain).connect(ac.destination);
+        osc.start();
+
+        const layer = { osc, gain, def, active: false };
+        layers[name] = layer;
+        return layer;
+      }
+
+      // --- Activar capa (fade in) ---
+      function activateLayer(name) {
+        const layer = ensureLayer(name);
+        if (!layer || layer.active) return;
+        layer.active = true;
+
+        const ac = getCtx();
+        if (!ac) return;
+        layer.gain.gain.linearRampToValueAtTime(layer.def.vol, ac.currentTime + FADE_TIME);
+      }
+
+      // --- Desactivar capa (fade out) ---
+      function deactivateLayer(name) {
+        const layer = layers[name];
+        if (!layer || !layer.active) return;
+        layer.active = false;
+
+        const ac = getCtx();
+        if (!ac) return;
+        layer.gain.gain.linearRampToValueAtTime(0.0001, ac.currentTime + FADE_TIME);
+      }
+
+      // --- Aplicar perfil de escenario ---
+      let currentSceneId = null;
+      function setScene(id) {
+        if (id === currentSceneId) return;
+        currentSceneId = id;
+
+        const profile = SCENE_PROFILES[id];
+        if (!profile) {
+          // Escenario desconocido: solo dejar la base
+          Object.keys(layers).forEach(name => deactivateLayer(name));
+          return;
+        }
+
+        const targetLayers = profile.layers;
+
+        // Desactivar capas que ya no están en el perfil
+        Object.keys(layers).forEach(name => {
+          if (!targetLayers.includes(name)) deactivateLayer(name);
+        });
+
+        // Activar capas que faltan
+        targetLayers.forEach(name => activateLayer(name));
+      }
+
+      // --- Volumen global ---
+      function setMasterVolume(vol) {
+        const ac = getCtx();
+        if (!ac || !baseTrack) return;
+        baseTrack.gain.gain.linearRampToValueAtTime(vol * BASE_VOL, ac.currentTime + 1.0);
+        Object.values(layers).forEach(layer => {
+          if (layer.active) {
+            layer.gain.gain.linearRampToValueAtTime(vol * layer.def.vol, ac.currentTime + 1.0);
+          }
+        });
+      }
+
+      // --- Inicialización ---
+      let initialized = false;
+      function init() {
+        if (initialized) return;
+        initialized = true;
+        const ac = getCtx();
+        if (ac && ac.state === "suspended") ac.resume();
+        ensureBaseTrack();
+        setScene(Core.GameManager.currentChapter);
+      }
+
+      return {
+        setScene,
+        setMasterVolume,
+        init,
+        get currentScene() { return currentSceneId; }
+      };
+    })();
+
+    // ============================================================
+    // Observador de escena — sincroniza música con el juego
+    // ============================================================
+    let lastScene = null;
+    function watchScene() {
+      const id = Core.GameManager.currentChapter;
+      if (id !== lastScene) {
+        lastScene = id;
+        MusicManager.setScene(id);
+      }
+      requestAnimationFrame(watchScene);
+    }
+    requestAnimationFrame(watchScene);
+
+    // ============================================================
+    // Desbloqueo de AudioContext en móviles (iOS requiere gesto)
+    // ============================================================
+    window.addEventListener("pointerdown", function firstTouch() {
+      window.removeEventListener("pointerdown", firstTouch);
+      MusicManager.init();
+    }, { once: true });
+
+    // Exponer para debugging
+    window.MusicManager = MusicManager;
+  });
+})();
+</script>
+</body>
+</html>
